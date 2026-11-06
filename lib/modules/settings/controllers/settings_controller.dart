@@ -25,19 +25,28 @@ class SettingsController extends GetxController {
   }
 
   void saveApiUrl() {
-    final url = apiController.text.trim();
-    if (url.isNotEmpty && url.startsWith('http')) {
+    var url = apiController.text.trim();
+    if (url.isNotEmpty && (url.startsWith('http://') || url.startsWith('https://'))) {
+      while (url.endsWith('/')) {
+        url = url.substring(0, url.length - 1);
+      }
+      if (!url.endsWith('/api/v1')) {
+        url = '$url/api/v1';
+      }
+      apiController.text = url;
       _storageService.setApiUrl(url);
       _localStorage.setApiUrl(url);
       Get.snackbar(
         'success'.tr,
-        'API URL updated successfully',
+        'Server URL updated: $url',
         snackPosition: SnackPosition.BOTTOM,
+        backgroundColor: Colors.teal.shade900.withOpacity(0.85),
+        colorText: Colors.white,
       );
     } else {
       Get.snackbar(
         'error'.tr,
-        'Please enter a valid URL starting with http/https',
+        'Please enter a valid URL starting with http:// or https://',
         snackPosition: SnackPosition.BOTTOM,
       );
     }
