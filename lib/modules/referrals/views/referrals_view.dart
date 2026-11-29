@@ -229,7 +229,11 @@ class ReferralsView extends GetView<ReferralsController> {
 
   Widget _buildReceivedReferralCard(ReferralModel ref, BuildContext context) {
     final bool isCompleted = ref.status == 'completed';
-    final Color statusColor = isCompleted ? AppColors.success : Colors.purple;
+    final bool isCancelled = ref.status == 'cancelled';
+    final bool isTerminal = isCompleted || isCancelled;
+    final Color statusColor = isCompleted
+        ? AppColors.success
+        : (isCancelled ? AppColors.error : Colors.purple);
 
     return Card(
       elevation: 2,
@@ -251,10 +255,16 @@ class ReferralsView extends GetView<ReferralsController> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(isCompleted ? Icons.check_circle : Icons.pending_actions_rounded, size: 14, color: statusColor),
+                      Icon(
+                        isCompleted
+                            ? Icons.check_circle
+                            : (isCancelled ? Icons.cancel_outlined : Icons.pending_actions_rounded),
+                        size: 14,
+                        color: statusColor,
+                      ),
                       const SizedBox(width: 4),
                       Text(
-                        isCompleted ? 'ANSWERED' : 'PENDING REVIEW',
+                        isCompleted ? 'ANSWERED' : (isCancelled ? 'CANCELLED' : 'PENDING REVIEW'),
                         style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: statusColor),
                       ),
                     ],
@@ -282,19 +292,20 @@ class ReferralsView extends GetView<ReferralsController> {
               style: Get.textTheme.bodyMedium?.copyWith(height: 1.4),
             ),
             const SizedBox(height: 14),
-            if (isCompleted && ref.specialistResponse != null) ...[
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppColors.success.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppColors.success.withValues(alpha: 0.3)),
+            if (isTerminal) ...[
+              if (ref.specialistResponse != null && ref.specialistResponse!.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: statusColor.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: statusColor.withValues(alpha: 0.3)),
+                  ),
+                  child: Text(
+                    isCompleted ? 'Your Opinion: ${ref.specialistResponse!}' : 'Cancellation Reason: ${ref.specialistResponse!}',
+                    style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13),
+                  ),
                 ),
-                child: Text(
-                  'Your Opinion: ${ref.specialistResponse!}',
-                  style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13),
-                ),
-              ),
             ] else ...[
               SizedBox(
                 width: double.infinity,
