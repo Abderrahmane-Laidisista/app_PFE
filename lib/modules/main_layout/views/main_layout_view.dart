@@ -15,7 +15,7 @@ class MainLayoutView extends GetView<MainLayoutController> {
     final List<Widget> pages = [
       const HomeView(),
       const PatientsView(),
-      const ReferralsView(),
+      const ReferralsView(isTab: true),
       const ProfileView(),
     ];
 

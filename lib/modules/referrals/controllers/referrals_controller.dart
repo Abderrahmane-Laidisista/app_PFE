@@ -1,19 +1,29 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../../../core/services/auth_service.dart';
+import '../../../data/models/diagnosis_history.dart';
 import '../../../data/models/public_doctor.dart';
 import '../../../data/models/referral_model.dart';
+import '../../../data/repositories/history_repository.dart';
 import '../../../data/repositories/referral_repository.dart';
 
 class ReferralsController extends GetxController {
   final ReferralRepository _repo = Get.find<ReferralRepository>();
+  final HistoryRepository _historyRepo = Get.find<HistoryRepository>();
   final AuthService _auth = Get.find<AuthService>();
+
+  static final RegExp _uuidRegex = RegExp(
+    r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+  );
 
   final sentReferrals = <ReferralModel>[].obs;
   final receivedReferrals = <ReferralModel>[].obs;
   final specialists = <PublicDoctor>[].obs;
+  final availableAnalyses = <DiagnosisHistoryItem>[].obs;
   final isLoading = false.obs;
+  final isLoadingAnalyses = false.obs;
   final isSubmitting = false.obs;
+  bool _isRefreshing = false;
 
   bool get isDoctor => _auth.isDoctor;
 
@@ -25,30 +35,68 @@ class ReferralsController extends GetxController {
   final confidence = 0.0.obs;
   final riskLevel = ''.obs;
   final imageUrl = RxnString();
+  final selectedLesionTag = ''.obs;
+  final selectedPatientId = ''.obs;
+
+  bool isValidAnalysisId(String? id) {
+    if (id == null) return false;
+    return _uuidRegex.hasMatch(id.trim());
+  }
 
   @override
   void onInit() {
     super.onInit();
-    final args = Get.arguments;
-    if (args is Map) {
-      if (args['analysisId'] != null) {
-        analysisId.value = args['analysisId'].toString();
-      }
-      if (args['predictedClass'] != null) {
-        predictedClass.value = args['predictedClass'].toString();
-      }
-      if (args['confidence'] != null) {
-        confidence.value = (args['confidence'] as num).toDouble();
-      }
-      if (args['riskLevel'] != null) {
-        riskLevel.value = args['riskLevel'].toString();
-      }
-      if (args['imageUrl'] != null) {
-        imageUrl.value = args['imageUrl'].toString();
-      }
+    applyArguments(Get.arguments);
+    loadData();
+  }
+
+  /// Applies route arguments even if the controller was already mounted in MainLayout.
+  void applyArguments(dynamic args) {
+    if (args is! Map) return;
+
+    final rawId = args['analysisId']?.toString().trim() ?? '';
+    if (rawId.isNotEmpty && rawId.toLowerCase() != 'null' && isValidAnalysisId(rawId)) {
+      analysisId.value = rawId;
+      predictedClass.value = args['predictedClass']?.toString() ?? '';
+      final rawConf = args['confidence'];
+      confidence.value = rawConf is num ? rawConf.toDouble() : 0.0;
+      riskLevel.value = args['riskLevel']?.toString() ?? '';
+      imageUrl.value = args['imageUrl']?.toString();
+      selectedLesionTag.value = args['lesionTag']?.toString() ?? '';
+      selectedPatientId.value = args['patientId']?.toString() ?? '';
+    } else if (args['action'] == 'create') {
+      clearSelectedAnalysis();
+    }
+  }
+
+  void selectAnalysisById(String? id) {
+    if (id == null || id.trim().isEmpty) {
+      clearSelectedAnalysis();
+      return;
     }
 
-    loadData();
+    final match = availableAnalyses.firstWhereOrNull((item) => item.id == id);
+    if (match != null) {
+      analysisId.value = match.id;
+      predictedClass.value = match.diagnosis;
+      confidence.value = match.confidence;
+      riskLevel.value = match.riskLevel;
+      imageUrl.value = match.imageUrl;
+      selectedLesionTag.value = match.lesionTag ?? '';
+      selectedPatientId.value = match.patientId ?? '';
+    } else if (isValidAnalysisId(id)) {
+      analysisId.value = id.trim();
+    }
+  }
+
+  void clearSelectedAnalysis() {
+    analysisId.value = '';
+    predictedClass.value = '';
+    confidence.value = 0.0;
+    riskLevel.value = '';
+    imageUrl.value = null;
+    selectedLesionTag.value = '';
+    selectedPatientId.value = '';
   }
 
   Future<void> loadData() async {
@@ -58,9 +106,45 @@ class ReferralsController extends GetxController {
         loadSentReferrals(),
         loadReceivedReferrals(),
         loadSpecialists(),
+        loadAvailableAnalyses(),
       ]);
     } finally {
       isLoading.value = false;
+    }
+  }
+
+  /// Refreshes referral lists and recent analyses when opening/switching to the tab.
+  Future<void> refreshForTab() async {
+    if (isLoading.value || _isRefreshing) return;
+    _isRefreshing = true;
+    try {
+      await Future.wait([
+        loadSentReferrals(),
+        loadReceivedReferrals(),
+        loadAvailableAnalyses(),
+        if (specialists.isEmpty) loadSpecialists(),
+      ]);
+    } finally {
+      _isRefreshing = false;
+    }
+  }
+
+  Future<void> loadAvailableAnalyses() async {
+    isLoadingAnalyses.value = true;
+    try {
+      final list = await _historyRepo.getAnalyses(page: 1, pageSize: 50);
+      final seen = <String>{};
+      final valid = <DiagnosisHistoryItem>[];
+      for (final item in list) {
+        if (isValidAnalysisId(item.id) && seen.add(item.id)) {
+          valid.add(item);
+        }
+      }
+      availableAnalyses.value = valid;
+    } catch (e) {
+      debugPrint('❌ Error loading analyses for referral: $e');
+    } finally {
+      isLoadingAnalyses.value = false;
     }
   }
 
@@ -91,14 +175,31 @@ class ReferralsController extends GetxController {
     }
   }
 
-  Future<void> submitReferral() async {
-    if (analysisId.value.isEmpty) {
-      Get.snackbar('Error', 'Missing analysis reference to refer.');
-      return;
+  Future<bool> submitReferral() async {
+    if (analysisId.value.isEmpty || !isValidAnalysisId(analysisId.value)) {
+      Get.snackbar(
+        'Analysis Required',
+        'Please select a saved skin lesion analysis before dispatching.',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return false;
     }
-    if (referralNoteController.text.trim().isEmpty) {
-      Get.snackbar('Note Required', 'Please enter a clinical referral note for the specialist.');
-      return;
+    final note = referralNoteController.text.trim();
+    if (note.isEmpty) {
+      Get.snackbar(
+        'Note Required',
+        'Please enter a clinical referral note for the specialist.',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return false;
+    }
+    if (note.length < 5) {
+      Get.snackbar(
+        'Note Too Short',
+        'Please enter at least 5 characters describing your clinical question.',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return false;
     }
 
     isSubmitting.value = true;
@@ -106,12 +207,14 @@ class ReferralsController extends GetxController {
       final req = ReferralCreateRequest(
         analysisId: analysisId.value,
         specialistId: selectedSpecialistId.value,
-        referralNote: referralNoteController.text.trim(),
+        referralNote: note,
       );
 
       final created = await _repo.createReferral(req);
       sentReferrals.insert(0, created);
       referralNoteController.clear();
+      selectedSpecialistId.value = null;
+      clearSelectedAnalysis();
 
       Get.snackbar(
         'Referral Dispatched',
@@ -120,6 +223,7 @@ class ReferralsController extends GetxController {
         backgroundColor: Colors.green,
         colorText: Colors.white,
       );
+      return true;
     } catch (e) {
       Get.snackbar(
         'Referral Failed',
@@ -128,6 +232,7 @@ class ReferralsController extends GetxController {
         backgroundColor: Colors.red,
         colorText: Colors.white,
       );
+      return false;
     } finally {
       isSubmitting.value = false;
     }
