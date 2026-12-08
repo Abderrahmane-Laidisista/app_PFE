@@ -20,37 +20,36 @@ class SettingsView extends GetView<SettingsController> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // ── Debug Only: API Configuration ─────────────────
-            if (kDebugMode) ...[
-              _buildSectionHeader(Icons.cloud_sync, 'API Configuration (Debug Mode)'),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: _cardDecoration(),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Backend Server API URL', style: Get.textTheme.labelLarge),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: controller.apiController,
-                      decoration: InputDecoration(
-                        hintText: 'http://10.0.2.2:8000/api/v1',
-                        suffixIcon: IconButton(
-                          icon: const Icon(Icons.save, color: AppColors.primary),
-                          onPressed: controller.saveApiUrl,
-                        ),
+            // ── Server & API Configuration ─────────────────
+            _buildSectionHeader(Icons.cloud_sync, 'Server & API Configuration (إعدادات الخادم)'),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: _cardDecoration(),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Backend Server API URL', style: Get.textTheme.labelLarge),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: controller.apiController,
+                    decoration: InputDecoration(
+                      hintText: 'https://your-tunnel.trycloudflare.com/api/v1',
+                      suffixIcon: IconButton(
+                        icon: const Icon(Icons.save, color: AppColors.primary),
+                        onPressed: controller.saveApiUrl,
+                        tooltip: 'Save URL',
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Emulator: 10.0.2.2:8000 | LAN: <IP>:8000 | Production: api.medassist.dz',
-                      style: Get.textTheme.bodySmall,
-                    ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Cloudflare Tunnel: https://...trycloudflare.com | Emulator: 10.0.2.2:8000',
+                    style: Get.textTheme.bodySmall,
+                  ),
+                ],
               ),
-              const SizedBox(height: 24),
-            ],
+            ),
+            const SizedBox(height: 24),
 
             // ── Language ──────────────────────────────────────
             _buildSectionHeader(Icons.language, 'Language (اللغة)'),

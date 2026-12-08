@@ -174,17 +174,31 @@ class ResultController extends GetxController {
       return;
     }
 
+    final currentResult = result;
+    if (currentResult == null) return;
+
+    final rawAnalysisId = currentResult.analysisId?.trim() ?? '';
+    if (rawAnalysisId.isEmpty) {
+      Get.snackbar(
+        'Analysis Not Synced',
+        'This scan has no server reference ID. Select a saved analysis or re-run while signed in.',
+        snackPosition: SnackPosition.BOTTOM,
+        backgroundColor: AppColors.warning,
+        colorText: Colors.white,
+      );
+    }
+
     Get.toNamed(
       AppRoutes.REFERRALS,
       arguments: {
         'action': 'create',
-        'analysisId': result!.analysisId,
-        'predictedClass': result!.predictedClass,
-        'confidence': result!.confidence,
-        'riskLevel': result!.riskLevel,
-        'imageUrl': result!.imageUrl,
-        'patientId': result!.patientId,
-        'lesionTag': result!.lesionTag,
+        if (rawAnalysisId.isNotEmpty) 'analysisId': rawAnalysisId,
+        'predictedClass': currentResult.predictedClass,
+        'confidence': currentResult.confidence,
+        'riskLevel': currentResult.riskLevel,
+        'imageUrl': currentResult.imageUrl,
+        'patientId': currentResult.patientId,
+        'lesionTag': currentResult.lesionTag,
       },
     );
   }

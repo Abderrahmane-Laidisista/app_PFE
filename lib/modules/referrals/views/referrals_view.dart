@@ -1,40 +1,79 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../../../app/config/theme/app_colores.dart';
+import '../../../data/models/diagnosis_history.dart';
 import '../../../data/models/referral_model.dart';
 import '../controllers/referrals_controller.dart';
 
-class ReferralsView extends GetView<ReferralsController> {
-  const ReferralsView({super.key});
+class ReferralsView extends StatefulWidget {
+  final bool isTab;
+
+  const ReferralsView({super.key, this.isTab = false});
+
+  @override
+  State<ReferralsView> createState() => _ReferralsViewState();
+}
+
+class _ReferralsViewState extends State<ReferralsView>
+    with SingleTickerProviderStateMixin {
+  ReferralsController get controller => Get.find<ReferralsController>();
+  late final TabController _tabController;
+
+  @override
+  void initState() {
+    super.initState();
+    int initialIndex = 0;
+    if (!widget.isTab) {
+      final args = Get.arguments;
+      if (args is Map && args['action'] == 'create') {
+        initialIndex = 2;
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        controller.applyArguments(args);
+        controller.refreshForTab();
+      });
+    }
+    _tabController = TabController(
+      length: 3,
+      vsync: this,
+      initialIndex: initialIndex,
+    );
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return DefaultTabController(
-      length: 3,
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('Telemedicine Referrals (Télé-expertise)'),
-          bottom: const TabBar(
-            isScrollable: true,
-            tabs: [
-              Tab(icon: Icon(Icons.send_rounded), text: 'Sent Cases'),
-              Tab(icon: Icon(Icons.inbox_rounded), text: 'Incoming (Specialist)'),
-              Tab(icon: Icon(Icons.add_circle_outline), text: 'Create Referral'),
-            ],
-          ),
-        ),
-        body: TabBarView(
-          children: [
-            // ── Tab 1: Sent Referrals List (GP) ─────────────────────
-            _buildSentReferralsTab(),
-
-            // ── Tab 2: Received Referrals List (Specialist) ─────────
-            _buildReceivedReferralsTab(context),
-
-            // ── Tab 3: Create Referral Form ─────────────────────────
-            _buildCreateReferralTab(),
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Telemedicine Referrals (Télé-expertise)'),
+        bottom: TabBar(
+          controller: _tabController,
+          isScrollable: true,
+          tabs: const [
+            Tab(icon: Icon(Icons.send_rounded), text: 'Sent Cases'),
+            Tab(icon: Icon(Icons.inbox_rounded), text: 'Incoming (Specialist)'),
+            Tab(icon: Icon(Icons.add_circle_outline), text: 'Create Referral'),
           ],
         ),
+      ),
+      body: TabBarView(
+        controller: _tabController,
+        children: [
+          // ── Tab 1: Sent Referrals List (GP) ─────────────────────
+          _buildSentReferralsTab(),
+
+          // ── Tab 2: Received Referrals List (Specialist) ─────────
+          _buildReceivedReferralsTab(context),
+
+          // ── Tab 3: Create Referral Form ─────────────────────────
+          _buildCreateReferralTab(),
+        ],
       ),
     );
   }
@@ -229,7 +268,11 @@ class ReferralsView extends GetView<ReferralsController> {
 
   Widget _buildReceivedReferralCard(ReferralModel ref, BuildContext context) {
     final bool isCompleted = ref.status == 'completed';
-    final Color statusColor = isCompleted ? AppColors.success : Colors.purple;
+    final bool isCancelled = ref.status == 'cancelled';
+    final bool isTerminal = isCompleted || isCancelled;
+    final Color statusColor = isCompleted
+        ? AppColors.success
+        : (isCancelled ? AppColors.error : Colors.purple);
 
     return Card(
       elevation: 2,
@@ -251,10 +294,16 @@ class ReferralsView extends GetView<ReferralsController> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(isCompleted ? Icons.check_circle : Icons.pending_actions_rounded, size: 14, color: statusColor),
+                      Icon(
+                        isCompleted
+                            ? Icons.check_circle
+                            : (isCancelled ? Icons.cancel_outlined : Icons.pending_actions_rounded),
+                        size: 14,
+                        color: statusColor,
+                      ),
                       const SizedBox(width: 4),
                       Text(
-                        isCompleted ? 'ANSWERED' : 'PENDING REVIEW',
+                        isCompleted ? 'ANSWERED' : (isCancelled ? 'CANCELLED' : 'PENDING REVIEW'),
                         style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: statusColor),
                       ),
                     ],
@@ -282,19 +331,20 @@ class ReferralsView extends GetView<ReferralsController> {
               style: Get.textTheme.bodyMedium?.copyWith(height: 1.4),
             ),
             const SizedBox(height: 14),
-            if (isCompleted && ref.specialistResponse != null) ...[
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppColors.success.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppColors.success.withValues(alpha: 0.3)),
+            if (isTerminal) ...[
+              if (ref.specialistResponse != null && ref.specialistResponse!.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: statusColor.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: statusColor.withValues(alpha: 0.3)),
+                  ),
+                  child: Text(
+                    isCompleted ? 'Your Opinion: ${ref.specialistResponse!}' : 'Cancellation Reason: ${ref.specialistResponse!}',
+                    style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13),
+                  ),
                 ),
-                child: Text(
-                  'Your Opinion: ${ref.specialistResponse!}',
-                  style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13),
-                ),
-              ),
             ] else ...[
               SizedBox(
                 width: double.infinity,
@@ -398,47 +448,170 @@ class ReferralsView extends GetView<ReferralsController> {
           ),
           const SizedBox(height: 20),
 
-          // Case Summary Card
-          Obx(() {
-            if (controller.analysisId.value.isEmpty) {
-              return Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: AppColors.warning.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.warning.withValues(alpha: 0.3)),
+          // Analysis Case Selector + Summary Card
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Analysis Case to Refer:',
+                  style: TextStyle(fontWeight: FontWeight.bold),
                 ),
-                child: const Row(
-                  children: [
-                    Icon(Icons.info_outline, color: AppColors.warning),
-                    SizedBox(width: 12),
-                    Expanded(
-                      child: Text('To refer a specific scan, use the "Request Specialist Referral" button directly from the Result screen.'),
-                    ),
-                  ],
+              ),
+              Obx(() => IconButton(
+                    onPressed: controller.isLoadingAnalyses.value
+                        ? null
+                        : controller.loadAvailableAnalyses,
+                    icon: controller.isLoadingAnalyses.value
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.refresh_rounded, size: 20),
+                    tooltip: 'Refresh saved analyses',
+                  )),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Obx(() {
+            final selectedId = controller.analysisId.value;
+            final List<DiagnosisHistoryItem> analyses = controller.availableAnalyses.toList();
+            final dropdownItems = <DropdownMenuItem<String>>[];
+
+            final hasSelectedInList =
+                selectedId.isNotEmpty && analyses.any((item) => item.id == selectedId);
+
+            if (selectedId.isNotEmpty &&
+                controller.isValidAnalysisId(selectedId) &&
+                !hasSelectedInList) {
+              final labelClass = controller.predictedClass.value.isNotEmpty
+                  ? controller.predictedClass.value
+                  : 'Selected Case';
+              final labelConf = '${(controller.confidence.value * 100).toStringAsFixed(1)}%';
+              final labelRisk = controller.riskLevel.value.isNotEmpty
+                  ? ' • ${controller.riskLevel.value}'
+                  : '';
+              dropdownItems.add(
+                DropdownMenuItem<String>(
+                  value: selectedId,
+                  child: Text(
+                    '$labelClass ($labelConf)$labelRisk',
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               );
             }
 
-            return Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.primary.withValues(alpha: 0.3)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Selected Analysis Case:', style: TextStyle(fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 8),
-                  Text('Analysis ID: ${controller.analysisId.value}', style: const TextStyle(fontFamily: 'monospace', fontSize: 12)),
-                  if (controller.predictedClass.value.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text('Predicted Class: ${controller.predictedClass.value} (${(controller.confidence.value * 100).toStringAsFixed(1)}%) | ${controller.riskLevel.value}'),
-                  ],
+            for (final item in analyses) {
+              final dateStr = '${item.date.day}/${item.date.month}/${item.date.year}';
+              final pctStr = '${(item.confidence * 100).toStringAsFixed(1)}%';
+              final tagStr = (item.lesionTag != null && item.lesionTag!.isNotEmpty)
+                  ? ' • ${item.lesionTag}'
+                  : '';
+              dropdownItems.add(
+                DropdownMenuItem<String>(
+                  value: item.id,
+                  child: Text(
+                    '${item.diagnosis} ($pctStr) • ${item.riskLevel} • $dateStr$tagStr',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              );
+            }
+
+            final dropdownValue =
+                (selectedId.isNotEmpty && dropdownItems.any((e) => e.value == selectedId))
+                    ? selectedId
+                    : null;
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (controller.isLoadingAnalyses.value && dropdownItems.isEmpty)
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: AppColors.grey100,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Row(
+                      children: [
+                        SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                        SizedBox(width: 12),
+                        Expanded(child: Text('Loading your saved analyses...')),
+                      ],
+                    ),
+                  )
+                else if (dropdownItems.isEmpty)
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: AppColors.warning.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppColors.warning.withValues(alpha: 0.3)),
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(Icons.info_outline, color: AppColors.warning),
+                        SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            'No saved analyses available yet. Complete a skin lesion analysis while signed in to refer it to a specialist.',
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  DropdownButtonFormField<String>(
+                    value: dropdownValue,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      hintText: 'Select a completed skin lesion analysis...',
+                      prefixIcon: Icon(Icons.biotech_outlined),
+                    ),
+                    items: dropdownItems,
+                    onChanged: (val) => controller.selectAnalysisById(val),
+                  ),
+
+                if (selectedId.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppColors.primary.withValues(alpha: 0.3)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Selected Analysis Case:', style: TextStyle(fontWeight: FontWeight.bold)),
+                        const SizedBox(height: 8),
+                        Text('Analysis ID: $selectedId', style: const TextStyle(fontFamily: 'monospace', fontSize: 12)),
+                        if (controller.predictedClass.value.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            'Predicted Class: ${controller.predictedClass.value} (${(controller.confidence.value * 100).toStringAsFixed(1)}%) | ${controller.riskLevel.value}',
+                          ),
+                        ],
+                        if (controller.selectedLesionTag.value.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            'Lesion Tag: ${controller.selectedLesionTag.value}',
+                            style: Get.textTheme.bodySmall?.copyWith(color: AppColors.textSecondary),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
                 ],
-              ),
+              ],
             );
           }),
           const SizedBox(height: 20),
@@ -447,8 +620,18 @@ class ReferralsView extends GetView<ReferralsController> {
           const Text('Designated Specialist Dermatologist (Optional):', style: TextStyle(fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
           Obx(() {
+            final seenSpecIds = <String>{};
+            final uniqueSpecialists = controller.specialists
+                .where((doc) => doc.userId.isNotEmpty && seenSpecIds.add(doc.userId))
+                .toList();
+            final currentSpec = controller.selectedSpecialistId.value;
+            final validSpecValue = (currentSpec != null &&
+                    uniqueSpecialists.any((doc) => doc.userId == currentSpec))
+                ? currentSpec
+                : null;
+
             return DropdownButtonFormField<String>(
-              value: controller.selectedSpecialistId.value,
+              value: validSpecValue,
               isExpanded: true,
               decoration: const InputDecoration(
                 hintText: 'Regional Dermatologist Pool (Any available)',
@@ -459,10 +642,13 @@ class ReferralsView extends GetView<ReferralsController> {
                   value: null,
                   child: Text('Regional Specialist Pool (Default)'),
                 ),
-                ...controller.specialists.map((doc) {
+                ...uniqueSpecialists.map((doc) {
                   return DropdownMenuItem<String>(
                     value: doc.userId,
-                    child: Text('${doc.fullName} (${doc.institutionName})'),
+                    child: Text(
+                      '${doc.fullName} (${doc.institutionName})',
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   );
                 }),
               ],
@@ -488,7 +674,14 @@ class ReferralsView extends GetView<ReferralsController> {
           Obx(() => SizedBox(
                 width: double.infinity,
                 child: ElevatedButton.icon(
-                  onPressed: controller.isSubmitting.value ? null : controller.submitReferral,
+                  onPressed: controller.isSubmitting.value
+                      ? null
+                      : () async {
+                          final dispatched = await controller.submitReferral();
+                          if (dispatched && mounted) {
+                            _tabController.animateTo(0);
+                          }
+                        },
                   icon: const Icon(Icons.send_rounded),
                   label: controller.isSubmitting.value
                       ? const CircularProgressIndicator(color: Colors.white)
